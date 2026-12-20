@@ -205,11 +205,20 @@ aside summary,aside .choices button,aside .row:not(.measureRow) label,aside .pai
 #controls .measureRow .num:focus:not([readonly]){width:64px;justify-self:end;position:relative;z-index:2;background:#292e32}
 #controls .measureRow .relation{display:grid;place-items:center;width:18px;height:23px;color:#92999f;padding:0;background:none}
 #controls .measureRow .relation[aria-pressed=true]{color:#e1e5ea}
-#controls .measureRow .relation[aria-pressed=true] .cutLink,#controls .measureRow .relation[aria-pressed=false] .barLink,#controls .measureRow .relation[hidden],#controls .measureRow.hasLink .revert{display:none!important}
+#controls .measureRow .relation[aria-pressed=true] .cutLink,#controls .measureRow .relation[aria-pressed=false] .barLink,#controls .measureRow .relation[hidden]{display:none!important}
 #controls .measureRow.computed label{grid-column:1/3;width:100%!important}
 #controls .measureRow.computed .num{cursor:default;color:#c0c8cf}
 #controls .measureRow.computed input[type=range]{display:none}
 @media(max-width:760px){#controls .row.measureRow{grid-template-columns:100px minmax(74px,1fr) 36px 24px;min-height:30px}#controls .measureRow .relation{width:23px;height:28px}}
+#controls .measureRow.hasLink{grid-template-columns:99px minmax(70px,1fr) 36px 18px 18px;gap:3px}
+#controls .measureRow.hasLink .relation{grid-column:4;grid-row:1}
+#controls .measureRow.hasLink .revert{grid-column:5;grid-row:1;width:18px}
+#controls .measureRow:has(.autoRule){position:relative}
+#controls .measureRow:has(.autoRule) label{font-size:11px}
+#controls .measureRow button.autoRule{position:absolute;left:69px;top:50%;transform:translateY(-50%);width:29px;height:18px;padding:0;border:1px solid #41454a;border-radius:4px;font:10px Arial;background:transparent;color:#a5acb3}
+#controls .measureRow button.autoRule[aria-pressed=true]{background:#485059;color:#fff;border-color:#89939e}
+#controls .measureRow .relation[aria-pressed=false]{opacity:.62}
+@media(max-width:760px){#controls .measureRow.hasLink{grid-template-columns:99px minmax(60px,1fr) 36px 23px 20px}}
 </style>
 
 <header><button id=switch title="Toggle controls">☰</button><i></i><strong>Bracket Studio</strong><small id=designName>Untitled</small><div class=grow></div><button id=undo title=Undo>↶</button><button id=redo title=Redo>↷</button><select hidden id=fmt><option>3MF</option><option>STL</option><option>JSON</option></select><button id=stl disabled>STL</button><button id=export disabled title="Bambu project · 4 walls · solid screw collars · 0.8 mm nozzle · Generic PLA">3MF</button><button id=json title="Quick download · editable design" disabled>JSON</button></header>
@@ -4136,17 +4145,35 @@ for(let prefix of ['fx','fy']){
  Dn('Both arms',footFields.map(([k,label,d,lo,hi,step,hint])=>{footHints[prefix+k]=[label,hint];return [prefix+k,label,d,lo,hi,step]}),true)
  vi.id=prefix+'Group'
 }
-const pairKeys=['Gap','Seam','EndSeam']
-const armRules=['Count','Height','Fin']
-const relationName={Count:'Use shared brace spacing',Height:'Match pad width at 45°',Fin:'Use three 0.8 mm nozzle widths',Gap:'Share pad clearance',Seam:'Share side seam width',EndSeam:'Share tip seam width'}
-const linkState=(p,k)=>pairKeys.includes(k)?'footShare'+k:p+'Auto'+k
-for(const p of ['fx','fy'])for(const k of [...pairKeys,...armRules])w[linkState(p,k)]=true
+const pairKeys=['Height','Fin','EndRise','EndFin','Gap','Seam','EndSeam','Spacing']
+const armRules=['Count','Height']
+const linkState=(p,k)=>p+'Auto'+k
+for(const k of pairKeys)w['footShare'+k]=true
+for(const p of ['fx','fy']){w[p+'AutoCount']=true;w[p+'AutoHeight']=false}
+function syncFootValue(n){
+ if(!/^f[xy]/.test(n))return
+ const p=n.slice(0,2),k=n.slice(2),q=p==='fx'?'fy':'fx'
+ if(k==='Count')w[p+'AutoCount']=false
+ if(k==='Spacing')w[p+'AutoCount']=true
+ if(k==='Height')w[p+'AutoHeight']=false
+ if(k==='Width'&&w[p+'AutoHeight']){
+  w[p+'Height']=+Math.max(.1,w[n]-1.29).toFixed(2)
+  sn[p+'Height']()
+  copyPair(p,'Height')
+ }
+ if(pairKeys.includes(k))copyPair(p,k)
+}
+function copyPair(p,k){
+ if(!w.footSplit||!w['footShare'+k])return
+ const q=p==='fx'?'fy':'fx'
+ w[q+k]=w[p+k];sn[q+k]()
+ if(k==='Height')w[q+'AutoHeight']=false
+ if(k==='Spacing')w[q+'AutoCount']=true
+}
 function deriveFeet(){
  for(const p of ['fx','fy']){
   const get=k=>w[p+k]
   const put=(k,a)=>{if(get(k)!==a){w[p+k]=a;sn[p+k]()}}
-  if(get('AutoFin'))put('Fin',2.4)
-  if(get('AutoHeight'))put('Height',+Math.max(.1,get('Width')-1.38+.09).toFixed(2))
   if(get('AutoCount')){
    const span=get('Length')-Math.max(2,get('Fin')/2+.5)-w.e-get('Fin')/2-1
    const pitch=Math.max(get('Spacing'),Math.max(get('Fin'),get('Neck'))+1.1)
@@ -4154,52 +4181,56 @@ function deriveFeet(){
   }
  }
 }
-function syncFootValue(n){
- if(!/^f[xy]/.test(n))return
- const p=n.slice(0,2),k=n.slice(2),q=p==='fx'?'fy':'fx'
- if(armRules.includes(k))w[linkState(p,k)]=false
- if(k==='Spacing'||pairKeys.includes(k)&&w[linkState(p,k)]){
-  w[q+k]=w[n];sn[q+k]()
- }
-}
 function setupRelations(){
- for(const p of ['fx','fy'])for(const k of [...armRules,...pairKeys]){
+ for(const p of ['fx','fy']){
+  for(const k of armRules){
+   const row=Ne[p+k],button=document.createElement('button')
+   button.type='button';button.className='autoRule';button.id=p+k+'Auto'
+   button.textContent=k==='Count'?'Auto':'45°'
+   button.dataset.hint=k==='Count'?'Calculate count from brace spacing. Edit the count to override.':'Set height for a 45° brace. Edit height to override.'
+   button.setAttribute('aria-label',k==='Count'?'Automatic brace count':'45 degree brace height')
+   row.querySelector('label').textContent=k==='Count'?'Braces / Side':'Brace Height'
+   row.append(button)
+   button.onclick=()=>{
+    const flag=p+'Auto'+k
+    w[flag]=!w[flag]
+    if(w[flag]&&k==='Height')syncFootValue(p+'Width')
+    Lt()
+   }
+  }
+ }
+ for(const p of ['fx','fy'])for(const k of pairKeys){
   const row=Ne[p+k],button=document.createElement('button')
   button.type='button';button.className='relation';button.id=p+k+'Link'
   button.innerHTML='<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 6H6a4 4 0 0 0 0 8h2m4 0h2a4 4 0 0 0 0-8h-2"/><path class="barLink" d="M6 10h8"/><path class="cutLink" d="M12 3 8 17"/></svg>'
   row.append(button)
   button.onclick=()=>{
-   const flag=linkState(p,k)
+   const flag='footShare'+k
    w[flag]=!w[flag]
-   if(w[flag]&&pairKeys.includes(k))syncFootValue(p+k)
+   if(w[flag])copyPair(p,k)
    Lt()
   }
  }
 }
 function refreshRelations(){
  for(const p of ['fx','fy']){
-  const auto=w[p+'AutoCount']
-  Ne[p+'Spacing'].hidden=!w[p+'Place']||!auto
-  for(const k of [...armRules,...pairKeys]){
+  for(const k of armRules){
+   const button=v(p+k+'Auto')
+   if(button)button.setAttribute('aria-pressed',String(!!w[p+'Auto'+k]))
+  }
+  for(const k of pairKeys){
    const button=v(p+k+'Link')
    if(!button)continue
-   const linked=w[linkState(p,k)],row=Ne[p+k],shared=pairKeys.includes(k)
-   button.hidden=shared&&!w.footSplit
+   const linked=!!w['footShare'+k]
+   button.hidden=!w.footSplit
    button.setAttribute('aria-pressed',String(linked))
-   const msg=linked?(shared?'Unlink Arms':'Set Manually'):relationName[k]
-   button.dataset.hint=msg+' · '+relationName[k]
-   button.setAttribute('aria-label',msg+' · '+Ht[p+k][0])
-   row.classList.toggle('hasLink',!button.hidden)
-   row.classList.toggle('computed',linked&&!shared)
-   row.querySelector('.revert').hidden=!button.hidden
-   const range=v(p+k+'range'),num=v(p+k+'Num')
-   range.disabled=linked&&!shared
-   num.readOnly=linked&&!shared
-   if(k==='Count')row.querySelector('label').textContent=linked?'Braces per Side · Auto':'Braces per Side'
+   const msg=(linked?'Unlink Arms':'Link Arms')+' · '+Ht[p+k][0]
+   button.dataset.hint=msg
+   button.setAttribute('aria-label',msg)
+   Ne[p+k].classList.toggle('hasLink',!button.hidden)
   }
  }
 }
-
 let footMesh,footMat,footArm=''
 const footFocus={value:0}
 const longFoot=()=>w.a>=w.b?'A':'B'
@@ -4260,11 +4291,15 @@ function footShow(data){
  }
  Yi=true;footMesh=new wt(flat,mat);Eo.add(footMesh)
 }
-Dn("Inspection",[["bed","Print bed",0,["A1 \xB7 256","H2D \xB7 325 \xD7 320"]],["density","Density g/cm\xB3",1.24,.7,2,.01],["quality","Detail",1,["Standard","Fine"]]]);v("Sfinish").insertAdjacentHTML("beforeend","<small id=legend></small><svg id=plot></svg>");qx();function qx(){v("hNum").closest("details").insertAdjacentHTML("beforeend",'<svg id="collarPlot"></svg>')}var ni={...w,mountSwap:!1,SrootOn:!0,WrootOn:!0,boreVersion:2},ei={};if(!Ke)try{ei=JSON.parse(localStorage.brackets||"{}")}catch{}function Hd(){let n=v("preset");n.length=5,Object.keys(ei).forEach(e=>n.add(new Option(e)))}Hd();var rn="",In=null,To=!1,kl;function Po(n){return String(n||"").replace(/(\.bracket)?\.json$/i,"").replace(/[<>:"/\\|?*\x00-\x1f]/g,"-").replace(/^[. ]+|[. ]+$/g,"").trim().slice(0,80)}function As(n){rn=Po(n),v("designName").textContent=rn||"Untitled",v("designName").title=rn||"Double-click to save a design",document.title=(rn?rn+" \xB7 ":"")+"Bracket Studio"}function Si(n){let e=v("saveMsg");e.textContent=n,e.hidden=!1,clearTimeout(kl),kl=setTimeout(()=>e.hidden=!0,3400)}function Yx(n){let{p:e,presetIndex:t,designName:i,...r}=fp();return{...e,_studio:{format:"Bracket Studio",version:1,name:n,view:r}}}function Gd(n,e){n=Po(n)||"Bracket-"+w.a+"x"+w.b,As(n);let t=Yx(n),i=document.createElement("a");i.href=URL.createObjectURL(new Blob([JSON.stringify(t,null,2)],{type:"application/json"})),i.download=n+".bracket.json",i.click(),setTimeout(()=>URL.revokeObjectURL(i.href),6e4);let r="Download started \xB7 "+i.download;if(e)try{let s={...ei,[n]:t};localStorage.setItem("brackets",JSON.stringify(s)),ei=s,Hd(),v("preset").selectedIndex=5+Object.keys(ei).indexOf(n),Rs()}catch{r+=" \xB7 Local preset unavailable"}$t(),Si(r)}function Jl(){if(!v("saveBox").open){if(v("export").disabled){Pn||vn||ji?(Si("Waiting for the current edit\u2026"),To=!0):Si("Resolve the geometry warning before saving.");return}v("saveMsg").hidden=!0,v("pinLocal").checked=!1,v("projectName").value=rn||"Bracket-"+w.a+"x"+w.b+"x"+w.w,v("saveBox").showModal(),v("projectName").select(),v("projectName").oninput()}}v("projectName").oninput=()=>{let n=Po(v("projectName").value);v("saveNow").disabled=!n,v("filename").textContent=n?n+".bracket.json":"Enter a design name",v("pinLabel").textContent=Object.hasOwn(ei,n)?"Update matching local preset":"Also keep as a local preset"};v("saveForm").onsubmit=n=>{n.preventDefault(),!(v("export").disabled||!Po(v("projectName").value))&&(Gd(v("projectName").value,v("pinLocal").checked),v("saveBox").close())};v("saveCancel").onclick=()=>v("saveBox").close();v("save").onclick=Jl;v("designName").ondblclick=Jl;function Wd(n){return n&&["print","iso","front"].includes(n.mode)&&[n.pos,n.target,n.up].every(e=>Array.isArray(e)&&e.length===3&&e.every(t=>Number.isFinite(t)&&Math.abs(t)<1e7))&&Math.hypot(...n.up)>.001&&Math.hypot(...n.pos.map((e,t)=>e-n.target[t]))>.001&&(!n.extra||typeof n.extra=="object")&&n.zoom>0&&n.zoom<1e5&&Number.isFinite(n.zoom)&&[n.color,n.bg].every(e=>/^#[0-9a-f]{6}$/i.test(e))&&Number.isFinite(+n.light)}function Xd(n,e,t=-1){if(!n||typeof n!="object"||!Number.isFinite(n.t)||!Number.isFinite(n.Ad))throw Error("Invalid design");let{_studio:i,...r}=n;if(i&&(typeof i.name!="string"||i.format!=="Bracket Studio"||i.version!==1||!Wd(i.view)))throw Error("Unknown format");ii(r),xn&&Dr(!1),clearTimeout(Es),clearTimeout(Co),ji=null,In={name:Po(i?.name||e),view:i?.view,sel:t},Lt()}async function qd(n){if(!(Ke||!n||v("saveBox").open))try{if(n.size>2e6)throw Error();Xd(JSON.parse(await n.text()),n.name)}catch{Si("Could not open that file. Choose a Bracket Studio JSON design.")}}v("open").onclick=()=>v("file").click();v("file").onchange=n=>{let e=n.target.files[0];n.target.value="",qd(e)};window.addEventListener("dragover",n=>{n.dataTransfer.types.includes("Files")&&(n.preventDefault(),n.dataTransfer.dropEffect="copy")});window.addEventListener("drop",n=>{n.dataTransfer.files.length&&(n.preventDefault(),Ke||qd(n.dataTransfer.files[0]))});v("preset").onchange=()=>{let n=v("preset").selectedIndex;if(n>=5){let t=Object.keys(ei)[n-5];try{Xd(ei[t],t,n)}catch{Si("Could not open preset")}return}In=null,As(""),ii(n===0?ni:{...ni,...{Atype:0,Btype:0,roof:15,Scrown:1,Wcrown:1},...[{},{a:76.2,b:101.6,w:38,Sroot:1},{a:152.4,b:203.2,w:50,t:9,d:6,Sroot:1,fillet:1.2,blend:1,Scrown:0,SrootOn:!1,Send:0},{SrootOn:!0,Sroot:1,Scrown:2,Send:1},{SrootOn:!0,Sroot:1,Scrown:2,Send:1,join:2}][n]}),Lt()};function ii(n){if(!Number.isFinite(n.a)||!Number.isFinite(n.b)||!Number.isFinite(n.w))throw Error();if(n={...n},n.boreVersion!==2){n.roof=15;for(let e of["S","W"])n[e+"rootOn"]=n[e+"root"]>0,n[e+"root"]||(n[e+"root"]=1)}if(!('fxAutoCount' in n)){
- for(const p of ['fx','fy']){
-  for(const k of armRules)n[linkState(p,k)]=false
- }
- for(const k of pairKeys)n[linkState('fx',k)]=!n.footSplit||n['fx'+k]===n['fy'+k]
+Dn("Inspection",[["bed","Print bed",0,["A1 \xB7 256","H2D \xB7 325 \xD7 320"]],["density","Density g/cm\xB3",1.24,.7,2,.01],["quality","Detail",1,["Standard","Fine"]]]);v("Sfinish").insertAdjacentHTML("beforeend","<small id=legend></small><svg id=plot></svg>");qx();function qx(){v("hNum").closest("details").insertAdjacentHTML("beforeend",'<svg id="collarPlot"></svg>')}var ni={...w,mountSwap:!1,SrootOn:!0,WrootOn:!0,boreVersion:2},ei={};if(!Ke)try{ei=JSON.parse(localStorage.brackets||"{}")}catch{}function Hd(){let n=v("preset");n.length=5,Object.keys(ei).forEach(e=>n.add(new Option(e)))}Hd();var rn="",In=null,To=!1,kl;function Po(n){return String(n||"").replace(/(\.bracket)?\.json$/i,"").replace(/[<>:"/\\|?*\x00-\x1f]/g,"-").replace(/^[. ]+|[. ]+$/g,"").trim().slice(0,80)}function As(n){rn=Po(n),v("designName").textContent=rn||"Untitled",v("designName").title=rn||"Double-click to save a design",document.title=(rn?rn+" \xB7 ":"")+"Bracket Studio"}function Si(n){let e=v("saveMsg");e.textContent=n,e.hidden=!1,clearTimeout(kl),kl=setTimeout(()=>e.hidden=!0,3400)}function Yx(n){let{p:e,presetIndex:t,designName:i,...r}=fp();return{...e,_studio:{format:"Bracket Studio",version:1,name:n,view:r}}}function Gd(n,e){n=Po(n)||"Bracket-"+w.a+"x"+w.b,As(n);let t=Yx(n),i=document.createElement("a");i.href=URL.createObjectURL(new Blob([JSON.stringify(t,null,2)],{type:"application/json"})),i.download=n+".bracket.json",i.click(),setTimeout(()=>URL.revokeObjectURL(i.href),6e4);let r="Download started \xB7 "+i.download;if(e)try{let s={...ei,[n]:t};localStorage.setItem("brackets",JSON.stringify(s)),ei=s,Hd(),v("preset").selectedIndex=5+Object.keys(ei).indexOf(n),Rs()}catch{r+=" \xB7 Local preset unavailable"}$t(),Si(r)}function Jl(){if(!v("saveBox").open){if(v("export").disabled){Pn||vn||ji?(Si("Waiting for the current edit\u2026"),To=!0):Si("Resolve the geometry warning before saving.");return}v("saveMsg").hidden=!0,v("pinLocal").checked=!1,v("projectName").value=rn||"Bracket-"+w.a+"x"+w.b+"x"+w.w,v("saveBox").showModal(),v("projectName").select(),v("projectName").oninput()}}v("projectName").oninput=()=>{let n=Po(v("projectName").value);v("saveNow").disabled=!n,v("filename").textContent=n?n+".bracket.json":"Enter a design name",v("pinLabel").textContent=Object.hasOwn(ei,n)?"Update matching local preset":"Also keep as a local preset"};v("saveForm").onsubmit=n=>{n.preventDefault(),!(v("export").disabled||!Po(v("projectName").value))&&(Gd(v("projectName").value,v("pinLocal").checked),v("saveBox").close())};v("saveCancel").onclick=()=>v("saveBox").close();v("save").onclick=Jl;v("designName").ondblclick=Jl;function Wd(n){return n&&["print","iso","front"].includes(n.mode)&&[n.pos,n.target,n.up].every(e=>Array.isArray(e)&&e.length===3&&e.every(t=>Number.isFinite(t)&&Math.abs(t)<1e7))&&Math.hypot(...n.up)>.001&&Math.hypot(...n.pos.map((e,t)=>e-n.target[t]))>.001&&(!n.extra||typeof n.extra=="object")&&n.zoom>0&&n.zoom<1e5&&Number.isFinite(n.zoom)&&[n.color,n.bg].every(e=>/^#[0-9a-f]{6}$/i.test(e))&&Number.isFinite(+n.light)}function Xd(n,e,t=-1){if(!n||typeof n!="object"||!Number.isFinite(n.t)||!Number.isFinite(n.Ad))throw Error("Invalid design");let{_studio:i,...r}=n;if(i&&(typeof i.name!="string"||i.format!=="Bracket Studio"||i.version!==1||!Wd(i.view)))throw Error("Unknown format");ii(r),xn&&Dr(!1),clearTimeout(Es),clearTimeout(Co),ji=null,In={name:Po(i?.name||e),view:i?.view,sel:t},Lt()}async function qd(n){if(!(Ke||!n||v("saveBox").open))try{if(n.size>2e6)throw Error();Xd(JSON.parse(await n.text()),n.name)}catch{Si("Could not open that file. Choose a Bracket Studio JSON design.")}}v("open").onclick=()=>v("file").click();v("file").onchange=n=>{let e=n.target.files[0];n.target.value="",qd(e)};window.addEventListener("dragover",n=>{n.dataTransfer.types.includes("Files")&&(n.preventDefault(),n.dataTransfer.dropEffect="copy")});window.addEventListener("drop",n=>{n.dataTransfer.files.length&&(n.preventDefault(),Ke||qd(n.dataTransfer.files[0]))});v("preset").onchange=()=>{let n=v("preset").selectedIndex;if(n>=5){let t=Object.keys(ei)[n-5];try{Xd(ei[t],t,n)}catch{Si("Could not open preset")}return}In=null,As(""),ii(n===0?ni:{...ni,...{Atype:0,Btype:0,roof:15,Scrown:1,Wcrown:1},...[{},{a:76.2,b:101.6,w:38,Sroot:1},{a:152.4,b:203.2,w:50,t:9,d:6,Sroot:1,fillet:1.2,blend:1,Scrown:0,SrootOn:!1,Send:0},{SrootOn:!0,Sroot:1,Scrown:2,Send:1},{SrootOn:!0,Sroot:1,Scrown:2,Send:1,join:2}][n]}),Lt()};function ii(n){if(!Number.isFinite(n.a)||!Number.isFinite(n.b)||!Number.isFinite(n.w))throw Error();if(n={...n},n.boreVersion!==2){n.roof=15;for(let e of["S","W"])n[e+"rootOn"]=n[e+"root"]>0,n[e+"root"]||(n[e+"root"]=1)}for(const p of ['fx','fy']){
+ if(!(p+'AutoCount' in n))n[p+'AutoCount']=false
+ if(!('footShareHeight' in n))n[p+'AutoHeight']=false
+ delete n[p+'AutoFin']
+}
+for(const k of pairKeys){
+ const flag='footShare'+k
+ if(!(flag in n))n[flag]=true
+ if(n.footSplit&&n['fx'+k]!==n['fy'+k])n[flag]=false
 }
 if(n={...ni,...n},delete n.u,typeof n.mountSwap!="boolean"||!Object.keys(sn).every(e=>{let t=v(e+"Num");return Number.isFinite(n[e])&&(t.options?!!t.options[n[e]]:(e==='Az'||e==='Bz'||n[e]>=+t.min)&&(flexible(e)||n[e]<=+t.max))&&(+t.step!=1||Number.isInteger(n[e]))}))throw Error();w={...n},Object.values(sn).forEach(e=>e())}function Lt(){deriveFeet();clearTimeout(Es),ji=null,JSON.stringify(It.at(-1))!=JSON.stringify(w)&&(It.push({...w}),It.length>120&&It.shift(),Rr=[]),Io()}v("undo").onclick=()=>{It.length>1&&(Rr.push(It.pop()),ii(It.at(-1)),Io())};v("redo").onclick=()=>{Rr.length&&(It.push(Rr.pop()),ii(It.at(-1)),Io())};v("reset").onclick=()=>{xn&&Dr(!1),clearTimeout(Es),vn=null,an=null,In=null,As(""),ii(ni),v("preset").selectedIndex=0,Rs();for(let n of $l)v(n).checked=!["screws","anchors","bedOutline"].includes(n);pp(),Cs();for(let n of["light","bg","color"])v(n).value=v(n).defaultValue;for(let n of["dims","wire","edges","section","ortho"])v(n).classList.remove("active");v("print").click(),Gn(),Lt(),document.querySelector("aside").scrollTop=0,v("explain").firstChild.textContent="Defaults restored",v("explain").lastChild.textContent="Hover or tap a control to see what it changes."};v("switch").onclick=()=>document.body.classList.toggle("hidden");var at=new Il({alpha:!0,antialias:!0}),Eo=new Ni,Fe=U;at.setPixelRatio(Math.min(devicePixelRatio,1.5));at.localClippingEnabled=!0;vt.prepend(at.domElement);var xi={showRisk:{value:!1},holes:{value:Array.from({length:12},()=>new st)},shapeInfo:{value:new st},options:{value:new st},dims:{value:new st}},$i=new qn({color:v("color").value,side:qt,polygonOffset:!0,polygonOffsetFactor:1,polygonOffsetUnits:1}),Yd=new Fi({color:2106151,transparent:!0,opacity:.62});$i.onBeforeCompile=n=>{Object.assign(n.uniforms,xi),n.vertexShader=`attribute float risk;varying float flagged;attribute float feature;varying float ft;varying vec3 Neye,Peye,worldP;
 `+n.vertexShader.replace("#include <project_vertex>",`#include <project_vertex>
@@ -4513,7 +4548,6 @@ function configureHints(){
  for(let event of ['wheel','scroll','keydown','resize','input','dragstart'])window.addEventListener(event,hide,true)
 }
 function Io(n=!1){if(ti&&Dr(!1),clearTimeout(Co),!Ke&&!Pn&&!vn&&!In&&!v("export").disabled&&Qn&&Qn.data===yn&&Object.keys(w).every(e=>e==="mountSwap"||e==="solidExtra"||Qi.includes(e)||w[e]===Qn.p[e])){Qn.p={...w},Wh(),Cs(),bi(),$t(),v("undo").disabled=It.length<2,v("redo").disabled=!Rr.length;return}n&&(Co=setTimeout(()=>{v("export").disabled&&Lt()},450)),Wh(),v("undo").disabled=It.length<2,v("redo").disabled=!Rr.length,$h(!0),v("state").textContent="Updating\u2026",scheduleModel(n)}function jh(){Pn||!vn||(Pn=vn,vn=null,Xl=setTimeout(ip,12e3),Er.postMessage(Pn))}function ip(){if(Ke){clearTimeout(Xl),Er.terminate(),Xh("The bracket could not load. Reload this page to try again.");return}if(clearTimeout(Xl),Er.terminate(),Ol){To=!1,In=null,Pn=!1,vn=null,v("state").textContent="Retry edit",v("note").textContent="Could not rebuild. Change a value to retry.",Ol=!1,Er=zh(),Gh();return}Ol=!0,Pn=!1,Er=zh(),Gh(),vn?jh():Qn?rp("Rebuild timed out."):(an=null,ii(ni),Lt())}function rp(n){stopDraft();if(zl=!1,Ke){Xh("This bracket could not be built. Ask for a new link.");return}if(In=null,To=!1,clearTimeout(Co),clearTimeout(Es),ji=null,!Qn){if(an){an=null,ii(ni),It=[],Lt();return}v("state").textContent="Check settings",v("note").textContent=n;return}w={...Qn.p};for(let e of Object.values(sn))e();for(;It.length&&JSON.stringify(It.at(-1))!==JSON.stringify(w);)It.pop();It.length||It.push({...w}),Rr=[],Wh(),v("explain").firstChild.textContent="Edit could not fit",v("explain").lastChild.textContent=n,bo=Qn.data,Hh(bo,!1),v("note").textContent=Zh(n)+" Previous values restored.",v("state").textContent="\u25CF One solid",v("undo").disabled=It.length<2,v("redo").disabled=!0,$h(!1)}function Gh(){Er.onerror=ip,Er.onmessage=({data:n})=>{clearTimeout(Xl),Ol=!1;let e=Pn;if(!e)return;stopDraft();if(Pn=!1,vn){if(!e.low&&!n.error&&(Qn={p:e.p,data:n}),e.low&&vn.low&&!n.error){let t=w;w=e.p;try{Hh(n,!0)}finally{w=t}}return jh()}if(n.error&&!e.low){rp(n.error);return}if(n.error||(bo=n,Hh(n,e.low)),v("note").textContent=Zh(n.error||n.bedWarning||""),v("state").textContent=n.error?"Limit reached":e.low?"Preview":"\u25CF  One solid",$h(!!n.error||e.low),!e.low&&!n.error){if(Qn={p:e.p,data:n},In){let t=In;In=null,As(t.name),v("preset").selectedIndex=t.sel,Rs(),t.view&&(an={...t.view,designName:t.name}),Si("Opened \xB7 "+t.name)}dy(),$t(),zl&&(zl=!1,Zl()),To&&(To=!1,Jl())}}}Gh();var Ne={},Kh=Object.keys(sn),Es,ji,ws=0;function ay(n){let e=n.toLowerCase().replace(/\s/g,"").replace(/mm/g,"").replace(/in|"/g,"*25.4"),t=0;function i(){if(e[t]=="-")return t++,-i();if(e[t]=="("){t++;let l=s();if(e[t++]!=")")throw Error();return l}let a=e.slice(t).match(/^(?:\d+\.?\d*|\.\d+)/);if(!a)throw Error();return t+=a[0].length,+a[0]}function r(){let a=i();for(;e[t]=="*"||e[t]=="/";)a=e[t++]=="*"?a*i():a/i();return a}function s(){let a=r();for(;e[t]=="+"||e[t]=="-";)a+=e[t++]=="+"?r():-r();return a}let o=s();if(t!=e.length||!Number.isFinite(o))throw Error();return o}function Oh(n){if(!n.n)return!0;let e=n.d+.15,t=n.guard?Math.min(e,n.r+n.g-.5):0,i=(e+.416*(n.guard?e+n.g-t:n.g))*Math.tan(n.angle*Math.PI/180),r=e/i,s=Math.atan(r),o=Math.min(.8*n.d/(1-Math.cos(s)),Math.max(n.SrootOn?n.Sroot:0,n.split&&n.WrootOn?n.Wroot:0)),a=(i+Math.max(0,o*Math.tan(s/2)-.15/r+.025))*(n.profile==2?1:2)+(n.profile==1?0:n.k);if(a*n.n+n.s*(n.n===1?1:2)+.01*(n.n-1)>n.w)return!1;let l=n.n===1?0:(n.w-n.s*2-a)/(n.n-1);for(let c=0;c<n.n;c++){let h=n.s+l*c;for(let u of["A","B"])if(n[u+"n"]){let f=n.w/2+n[u+"z"],d=(n[u+"d"]+n.tol)*.5*(n.bore?1:1+n.roof/100);if(Math.max(h-f,f-h-a)+(n.profile===2?0:n.j/r)<d&&n.d>n.j)return!1}}return!0}function Ji(n,e,t=!0){
- if(/^f[xy](Height|Count|Fin)$/.test(n)&&w[linkState(n.slice(0,2),n.slice(2))])return;
 let i=v(n+"Num"),r=i.options,s=r||+i.step==1,o=r?r.length-1:flexible(n)?Infinity:+i.max;
  if(!Number.isFinite(e)){sn[n]();return}
 if(n==="roof"){for(let c of["A","B"])if(w[c+"n"]){let h=w.separate?c:"A",u=(w[c+"d"]+w.tol)/2,f=Math.min(w.w/2-w[c+"z"]-1,w.j?w.h/2-.5:1/0,w[h+"type"]?w[h+"head"]/2-.11:1/0);o=Math.min(o,Math.max(0,Math.floor(1e3*(f/u-1))/10))}}n=="e"&&(o=Math.min(o,w.w/2-.01)),n=="o"&&(o=Math.min(o,w.t)),n=="bevel"&&(o=Math.min(o,w.t-.81)),n=="w"&&(e=Math.max(e,2*w.e+.02)),n=="t"&&(e=Math.max(e,w.o,w.bevel+.81));let a=Math.min(o,Math.max(r?0:n==='Az'||n==='Bz'?-Infinity:+i.min,+e.toFixed(s?0:3))),l=n==="roof"&&e>o;if(["d","s","k","angle","g","w","Sroot","Wroot"].includes(n)&&Oh(w)&&!Oh({...w,[n]:a})){let c=w[n],h=a;for(let f=0;f<16;f++){let d=(c+h)/2;Oh({...w,[n]:d})?c=d:h=d}let u=s?1:100;a=(a>w[n]?Math.floor(c*u):Math.ceil(c*u))/u,l=!0}if(n==='footSplit'&&!!a!==!!w.footSplit){
